@@ -1,7 +1,7 @@
-!> Module defining abstract interfaces and implemtation for 
+!> Module defining abstract interfaces and implementation for
 !> real space rejection functions used during particle initialisation.
 !>
-!> A rejection funciton (rej_f) maps field values at a sample point to
+!> A rejection function (rej_f) maps field values at a sample point to
 !> an acceptance probability in [0,1]. The spatial_pdf derived type bundles 
 !> a procedure pointer with the variable list it expects, so both pieces of
 !> information always travel together
@@ -17,7 +17,7 @@
 !> so a function must be paired with the vars array it was written for. 
 !> Use spatial_pdf_from_name() to get a correctly-paired spatial_pdf.
 
-module mod_rej_f
+module mod_spatial_pdf
     use equil_info       ! (R_axis,Z_axis), etc..
     use mod_model_settings
     use mpi
@@ -38,7 +38,8 @@ module mod_rej_f
     public :: spatial_pdf_from_name
     public :: check_spatial_pdf
     public :: eval_rej_f
-    public :: itpa_tae_pdf, RZ_pdf, analytical_pdf, current_pdf
+
+    private :: itpa_tae_pdf, RZ_pdf, analytical_pdf, current_pdf
 
     ! =============================================================================
     ! Interface
@@ -134,7 +135,7 @@ module mod_rej_f
             !> NOTE : var_zj = 0 in fullMHD (j_tor is not a stored variable)
             !> This rej_f is only valid for models where var_zj > 0 (e.g. model600)
             if (var_zj == 0) then
-                write(*,*) "ERROR (mod_rej_f): 'current' spatial PDF requires model"
+                write(*,*) "ERROR (mod_spatial_pdf): 'current' spatial PDF requires model"
                 write(*,*) "  with var_zj > 0. j_tor is not a stored variable in this model"
                 call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
             endif
@@ -150,7 +151,7 @@ module mod_rej_f
             !> no rej_f should be passed to initialiser, sampling will be uniform in space
 
         case default
-            write(*,*) "ERROR (mod_rej_f): Unknown spatial PDF name '", trim(name), "'"
+            write(*,*) "ERROR (mod_spatial_pdf): Unknown spatial PDF name '", trim(name), "'"
             write(*,*) "      Valid names: 'itpa_tae', 'RZ', 'analytical', "
             write(*,*) "                   'current', 'none'"
             call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
@@ -169,28 +170,25 @@ module mod_rej_f
         type(type_element_list), intent(in) :: element_list
  
         !> internal vars
-        real*8  :: zj_lo, zj_hi, R_lo, R_hi, e_lo, e_hi
+        real*8  :: zj_lo, zj_hi, R_lo, R_hi
         integer :: i_elm, my_id, ierr
 
         zj_lo = 1.d10; zj_hi = -1.d10
         R_lo  = 1.d10; R_hi  = -1.d10
         
         do i_elm = 1, element_list%n_elements
-            call find_variable_minmax(node_list, element_list, i_elm, var_zj, e_lo, e_hi)
-            zj_lo = min(zj_lo, e_lo); zj_hi = max(zj_hi, e_hi)
-            call find_variable_minmax(node_list, element_list, i_elm, -1, e_lo, e_hi)
-            R_lo  = min(R_lo, e_lo);  R_hi  = max(R_hi, e_hi)
-        enddo
+            call find_variable_minmax(node_list, element_list, i_elm, var_zj, zj_lo, zj_hi)
+            call find_variable_minmax(node_list, element_list, i_elm, -1,     R_lo,  R_hi)
 
-        !> R>0 on any grid, so j_tor/R is extremal at an R endpoint;
-        jzmin = min(zj_lo/R_lo, zj_lo/R_hi)
-        jzmax = max(zj_hi/R_lo, zj_hi/R_hi)
+            jzmin = min(jzmin, zj_lo/R_lo, zj_lo/R_hi)
+            jzmax = max(jzmax, zj_hi/R_lo, zj_hi/R_hi)
+        enddo
 
         call MPI_COMM_RANK(MPI_COMM_WORLD, my_id, ierr)
 
         if (jzmax .le. jzmin) then
             if (my_id == 0) then
-                write(*,*) "ERROR (mod_rej_f): 'current' spatial PDF found no spread in j_tor/R"
+                write(*,*) "ERROR (mod_spatial_pdf): 'current' spatial PDF found no spread in j_tor/R"
                 write(*,*) " j_tor range ", zj_lo, zj_hi
                 write(*,*) " R     range ", R_lo, R_hi
             endif
@@ -198,13 +196,12 @@ module mod_rej_f
         endif
 
         if (my_id == 0) then
-            write(*,'(A,2ES12.3)') "  j_tor    range : ", zj_lo, zj_hi
             write(*,'(A,2Es12.3)') "  j_tor/R  range : ", jzmin, jzmax
         endif
     end subroutine calibrate_current_pdf
 
     !> Check that a spatial_pdf satisfies the invariants the samplers rely on.
-    !> Does nothing for an inavtive pdf (f => null(), ie init_pdf = 'none')
+    !> Does nothing for an inactive pdf (f => null(), ie init_pdf = 'none')
     subroutine check_spatial_pdf(pdf, caller)
         type(spatial_pdf), intent(in) :: pdf
         character(len=*),  intent(in) :: caller !> name to quote in error message
@@ -218,7 +215,7 @@ module mod_rej_f
             call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
         endif
 
-        !> Ascendinf order puts the geometric entries (<= 0) first, which is how
+        !> Ascending order puts the geometric entries (<= 0) first, which is how
         !> the samplers split vars(:) into geometric and JOREK variables
         if (any(pdf%vars(2:) < pdf%vars(:size(pdf%vars)-1))) then
             write(*,*) "ERROR (", caller, "): spatial_pdf vars(:) must be in ascending order, got ", pdf%vars
@@ -229,7 +226,7 @@ module mod_rej_f
     !> Evaluate the variables a spatial rejection function needs at one sample point.
     !>
     !> Fills P(:), and gradP(:,:) when needs_grad, in the order given by variables(:),
-    !> following the index convenction documented in mod_rej_f:
+    !> following the index convenction documented in mod_spatial_pdf:
     !>     >0: JOREK variable number
     !>      0: constant 1, -1: R, -2: Z, -3: Phi
     !> variables(:) must be sorted ascending, so the n_geom non-positive entries
@@ -378,4 +375,4 @@ module mod_rej_f
         f = real((P(2)/P(1) - jzmin) / (jzmax - jzmin), 4)
         f = min(max(f, 0.0e0), 1.0e0)
     end function current_pdf
-end module mod_rej_f
+end module mod_spatial_pdf

@@ -7,7 +7,7 @@
 !> init_function  -> 1st dispatch, choses global initialiser. 
 !>                   Could be only phase-space (e.g. maxwell) or both real and phase-space (e.g. experimental)
 !> init_pdf       -> 2nd dispatch. Ignored if init_function includes real-space init (e.g. experimental)
-!>                   Optional real-space distribution function. Implemented via rejection sampling (see mod_rej_f).
+!>                   Optional real-space distribution function. Implemented via rejection sampling (see mod_spatial_pdf).
 !> particle_type  -> Determines valid init_functions
 !>
 !> Valid init_functions:
@@ -20,10 +20,11 @@
 !>                     real-space dist is implicit in file, init_pdf is ignored. Only valid for particle_kinetic_leapfrog
 !>
 !>  Any other init_function produces an explicit error at initialisation time.
-module mod_initialise_particles
-  use mod_rej_f
-  use initialisers_RE
-  use initialisers_base
+module mod_particle_group_init
+  use mod_spatial_pdf
+  use mod_particle_sim
+  use mod_particle_types
+  use mod_initialiser_functions
   use mod_import_experimental_dist
   use mod_EPCoM_interface
   use phys_module, only: part_group_configs, type_part_group_config, n_part_groups
@@ -50,9 +51,15 @@ module mod_initialise_particles
       j = matching_part_config_indices(i) ! get the matching part_group_config index
 
       select case(trim(part_group_configs(j)%coupling_scheme))
-      case('ics', 'ncs', 'non')
+      case('ics', 'ncs')
         if (sim%my_id == 0) then
           write(*,*) "Particle initialisation skipped for ics/ncs, particles are born elsewhere"
+        endif
+      case('non')
+        if (sim%my_id == 0) then
+          write(*,*) "WARNING : 'non' coupling scheme is not fully implemented/tested in JOREK"
+          write(*,*) "          initialisation is skipped here, please modify subroutine"
+          write(*,*) "          initialise_particles_for_sim if necessary."
         endif
       case default
         if (sim%my_id == 0) then
@@ -103,7 +110,7 @@ module mod_initialise_particles
     class default
       if (sim%my_id .eq. 0) then
         write(*,*) "ERROR : particle type may not be compatible with chosen init_function"
-        write(*,*) "        see subroutine initialise_group in mod_initialise_particles to change behaviour"
+        write(*,*) "        see subroutine initialise_group in mod_particle_group_init to change behaviour"
       endif
       call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
     end select
@@ -117,12 +124,12 @@ module mod_initialise_particles
     !> EPs : Maxwellian distribution
     case ('maxwell')
       if (sim%my_id == 0) then
-        write(*,*) "  Sampler: initialise_particles_H_mu_psi_phiplanes"
+        write(*,*) "  Sampler: initialise_particles_maxwell_phiplanes"
         write(*, '(A,ES12.3,A)') "  T_maxwell    : ", config%T_maxwell, " [eV]"
         write(*, '(A,I0)')       "  n_phi_planes : ", config%n_phi_planes
       endif
 
-      call initialise_particles_H_mu_psi_phiplanes(               &
+      call initialise_particles_maxwell_phiplanes(               &
         sim%groups(group_num)%particles, sim%fields, pcg32_rng(), &
         sim%groups(group_num)%mass, uniform_space=.true.,         & 
         space_pdf=space_pdf, charge=1,                            &
@@ -130,7 +137,7 @@ module mod_initialise_particles
 
     !> EPs : experimental distribution - f(R,Z,energy,pitch), expects a .h5 file - see mod_import_experimental_dist
     case ('experimental')
-      if (sim%my_id == 0) write(*,*) "  Sampler: import_particles - experimental distribution from 'experimental_dist.h5' file"
+      if (sim%my_id == 0) write(*,*) "  Sampler: initialise_particles_experimental - experimental distribution from 'experimental_dist.h5' file"
 
       !> check for existence of experimental_dist.h5 file
       inquire(file="experimental_dist.h5", exist=exists)
@@ -139,7 +146,7 @@ module mod_initialise_particles
         call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
       endif
 
-      call import_particles(sim%groups(group_num)%particles, sim%fields, &
+      call initialise_particles_experimental(sim%groups(group_num)%particles, sim%fields, &
         "experimental_dist.h5", pcg32_rng(), sim%groups(group_num)%mass, &
         n_phi_planes_in=config%n_phi_planes, fraction_phi_planes=1.d0)
 
@@ -165,7 +172,7 @@ module mod_initialise_particles
         write(*,'(A,ES12.3)')   "  Pitch  : ", config%re_pitch
       endif
 
-      call initialise_re_gaussian(sim, group_num, pcg32_rng(), &
+      call initialise_particles_re_gaussian(sim, group_num, pcg32_rng(), &
         space_pdf, config%re_energy, config%re_pitch, config%re_std_energy)
 
     !> Unknown init functions
@@ -200,4 +207,4 @@ module mod_initialise_particles
 
   end subroutine initialise_group
 
-end module mod_initialise_particles
+end module mod_particle_group_init
