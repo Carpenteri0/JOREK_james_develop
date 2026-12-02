@@ -668,6 +668,10 @@ subroutine preset_parameters
   tgnum_A3           = 0.d0
 
   keep_current_prof  = .true.               ! Keep the current_source term
+  keep_current_prof_open = .true.      ! Apply the current_source term only in the confined region
+  keep_current_psin_cutoff   = 0.98d0
+  keep_current_psin_sig      = 0.01d0
+  keep_current_z_sig         = 0.02d0
   init_current_prof  = .false.
   current_prof_initialized = .false.
   
@@ -877,22 +881,23 @@ subroutine preset_parameters
   Sigma = 0.d0
 
 !===================== particle input values
-use_particles      = .false.
-nstep_particles    = 0
-nsubstep_particles = 1
-tstep_particles    = 1d-9
-filter_perp        = 0.d0
-filter_hyper       = 1.d-10
-filter_par         = 0.d0
-filter_perp_n0     = 0.d0
-filter_hyper_n0    = 1.d-10
-filter_par_n0      = 0.d0
-restart_particles  = .false.
-use_marker         = .false.
+use_particles        = .false.
+nstep_particles      = 0
+nsubstep_particles   = 1
+tstep_particles      = 1d-9
+filter_perp          = 0.d0
+filter_hyper         = 1.d-10
+filter_par           = 0.d0
+filter_perp_n0       = 0.d0
+filter_hyper_n0      = 1.d-10
+filter_par_n0        = 0.d0
+restart_particles    = .false.
+use_marker           = .false.
 apply_dirichlet_proj = .false.
-init_particles_only = .false.
-find_RZ_nearby_iter = 16
-find_RZ_nearby_tol  = 1.d-22
+init_particles_only  = .false.
+find_RZ_nearby_iter  = 16
+find_RZ_nearby_tol   = 1.d-22
+mode_divisor         = 1.d0
 
 !--------------- valves -------------------------
 valves(:)%type = 'none'

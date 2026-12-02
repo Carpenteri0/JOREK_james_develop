@@ -942,6 +942,10 @@ module phys_module
 
   !> @name Flag to determine whether or not we keep current source term  
   logical             :: keep_current_prof !< Artificial current source to approximately keep the initial current profile, i.e., \f$\eta(j-j0)\f$?
+  logical             :: keep_current_prof_open !< Allow the keep_current_prof source to the open field line region region via smooth tanh masks (suppressed in SOL and private flux region)
+  real*8              :: keep_current_psin_cutoff   !< Center of the tanh mask in psi_N for keep_current_prof_open
+  real*8              :: keep_current_psin_sig      !< Width of the tanh mask in psi_N for keep_current_prof_open
+  real*8              :: keep_current_z_sig         !< Width of the tanh mask in Z beyond the X-point(s) for keep_current_prof_open (masks the private flux region where psi_N < 1)
   logical             :: init_current_prof !< Initialize the current source from the current profile present
   logical             :: current_prof_initialized !< Flag that is automatically set to true once the current source has been initialized to prevent accidental reinitialization when restarting
   
@@ -1020,7 +1024,9 @@ module phys_module
   logical :: init_particles_only  !< only initialise particles, and produce part_restart files, do not run the simulation (only relevant when restart_particles=.f.)
   integer :: find_RZ_nearby_iter  !< the maximum newton iterations used in find_RZ_nearby 
   real*8  :: find_RZ_nearby_tol   !< the squared element tolerance used in find_RZ_nearby for finding a position inside an element (unit: element size)
-
+  real*8  :: mode_divisor         !< divide the harmonic values by this number, for reducing amplitude of imported mode structures.
+  integer :: proj_collection_period  !< projections collected every proj_collection_period steps - only impletemeted for coupling scheme epf
+                                     !< speed-up scheme - eg proj_collection_period=10 then projections collected every 10th particle step
   ! -----------------------------------------------
   ! --- Structures for particle valves 
   ! -----------------------------------------------
@@ -1090,8 +1096,7 @@ module phys_module
   !> @name Particle group settings
   integer            :: n_part_groups                !< number of particle groups being used
   integer, parameter :: n_part_groups_max = 20       !< maximum number of particle groups
-  integer            :: proj_collection_period       !< projections collected every proj_collection_period steps - only impletemeted for coupling scheme epf
-                                                     !< speed-up scheme - eg proj_collection_period=10 then projections collected every 10th particle step
+
   
   !> Contains configuration and settings relating to a particle group
   type :: type_part_group_config
