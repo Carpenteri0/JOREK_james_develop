@@ -15,7 +15,7 @@ module mod_EPCoM_interface
     use mpi
     use mod_particle_sim
     use mod_particle_types
-    use initialisers_base
+    use mod_initialiser_functions
     use mod_pusher_tools
     use mod_rng
     use mod_pcg32_rng
