@@ -1,6 +1,7 @@
 !> Module containing the base functionality for the initialization of particles in 
 !> configuration space (6D) by rejection sampling
 module mod_initialiser_functions
+  use mod_particle_sim
   use mod_rng
   use data_structure
   use mod_particle_types
