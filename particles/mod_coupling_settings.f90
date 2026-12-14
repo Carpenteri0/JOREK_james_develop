@@ -207,6 +207,15 @@ subroutine check_compatibility_epf(group_num)
       write(*,*) "  please set part_group_configs()%v_max"
       call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
     endif
+    if (part_group_configs(group_num)%n_phi_planes .eq. 0) then
+      write(*,*) "ERROR: Slowing_down initialisation chosen, but n_phi_planes = 0"
+      write(*,*) "  needs to be at least 1, please set part_group_configs()%n_phi_planes"
+      call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
+    endif
+    if (mod(nint(part_group_configs(group_num)%n_particles), part_group_configs(group_num)%n_phi_planes) .ne. 0) then
+      write(*,*) "WARNING: Slowing_down initialisation, n_particles is not a multiple of n_phi_planes"
+      write(*,*) "  the remainder is sampled without phi-plane copies, so n/=0 noise will not cancel exactly"
+    endif
   endif
 
   if (part_group_configs(group_num)%n_particles_total .eq. 0.d0) then

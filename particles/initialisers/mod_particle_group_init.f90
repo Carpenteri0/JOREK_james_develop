@@ -154,9 +154,11 @@ module mod_particle_group_init
       if (sim%my_id == 0) then
         write(*,*) "  Sampler: initialise_particles_slowing_down"
         write(*, '(A,ES12.3,A)') "  v_max        : ", config%v_max, " [m/s]"
+        write(*, '(A,I0)')       "  n_phi_planes : ", config%n_phi_planes
       endif
 
-      call initialise_particles_slowing_down(sim, group_num, space_pdf, v_max=config%v_max)
+      call initialise_particles_slowing_down(sim, group_num, space_pdf, v_max=config%v_max, &
+        n_phi_planes=config%n_phi_planes)
 
     !> REs : Monoenergetic or Gaussian energy distribution
     case('re_gaussian')

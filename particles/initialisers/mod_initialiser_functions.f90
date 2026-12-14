@@ -1891,7 +1891,13 @@ end subroutine set_velocity_from_T
 !> Positions (and optional spatial-pdf rejection) come from initialise_particles,
 !> which also stores three spare uniform numbers in particle%v. These are used to
 !> sample speed (analytic inverse CDF), pitch and gyro-angle.
-subroutine initialise_particles_slowing_down(sim, group_num, space_pdf, v_max, v_c)
+!> With n_phi_planes > 1 only floor(n/n_phi_planes) base markers are sampled; each is then
+!> copied onto the other planes, shifted toroidally by 2pi/n_phi_planes. With
+!> n_phi_planes = int*n_period the projected n/=0 components then vanish initially.
+!> Any remainder (< n_phi_planes markers per rank) is sampled independently, without copies,
+!> so the cancellation is then only approximate.
+!> Layout: [1:n_base] base | [n_base+1:n_base+n_rem] remainder | copies of the base
+subroutine initialise_particles_slowing_down(sim, group_num, space_pdf, v_max, v_c, n_phi_planes)
   use mpi
   use mod_particle_sim, only: particle_sim
   use mod_pcg32_rng,    only: pcg32_rng
@@ -1901,31 +1907,41 @@ subroutine initialise_particles_slowing_down(sim, group_num, space_pdf, v_max, v
   integer,             intent(in)           :: group_num
   type(spatial_pdf),   intent(in), optional :: space_pdf
   real*8,              intent(in)           :: v_max !< Maximum (birth) speed [m/s]
-  real*8,              intent(in), optional :: v_c   !< Critical slowing down speed [m/s]
+  real*8,              intent(in), optional :: v_c   !< Critical slowing down speed [m/s] (default 0.58*v_max)
+  integer,             intent(in), optional :: n_phi_planes !< Number of toroidal copies of each marker (default 1)
 
-  real*8  :: x3, u(3), v_mag, pitch, gyro_angle, v_par, v_perp
+  real*8  :: v_crit, x3, u(3), v_mag, pitch, gyro_angle, v_par, v_perp
   real*8  :: E(3), B(3), B_norm(3), e1(3), e2(3), psi, U_dummy
-  integer :: i, ierr
+  integer :: i, k, ierr, n_planes, n_total, n_base, n_rem, n_sampled
 
   if (sim%my_id .eq. 0) write(*,*) "=== Initialising particles with a slowing-down distribution ==="
 
-  x3  = 1.d0 + (v_max/v_c)**3
+  v_crit = 0.58d0*v_max
+  if (present(v_c)) v_crit = v_c
+  x3 = 1.d0 + (v_max/v_crit)**3
 
-  !> Sample positions; three spare uniforms are left in p%v
-  call initialise_particles(sim%groups(group_num)%particles, sim%fields%node_list, &
+  n_planes = 1
+  if (present(n_phi_planes)) n_planes = max(1, n_phi_planes)
+  n_total = size(sim%groups(group_num)%particles)
+  n_base    = n_total/n_planes
+  n_rem     = n_total - n_base*n_planes
+  n_sampled = n_base + n_rem
+
+  !> Sample positions of base + remainder markers; three spare uniforms are left in p%v
+  call initialise_particles(sim%groups(group_num)%particles(1:n_sampled), sim%fields%node_list, &
     sim%fields%element_list, pcg32_rng(), space_pdf)
 
   !> Can use inversion sampling, as CDF has analytic form and is invertable
   !> No need to draw multiple random samples, can convert unif rand numbers directly to requried distribution
   select type (p => sim%groups(group_num)%particles)
   type is (particle_kinetic_leapfrog)
-    !$omp parallel do default(none) shared(sim, p, v_c, x3) &
+    !$omp parallel do default(none) shared(sim, p, v_crit, x3, n_sampled) &
     !$omp private(i, u, v_mag, pitch, gyro_angle, v_par, v_perp, E, B, psi, U_dummy, B_norm, e1, e2)
-    do i = 1, size(p)
+    do i = 1, n_sampled
       u = p(i)%v
 
       !> Speed pdf ~ v^2/(v^3+v_c^3) on [0,v_max]: CDF = ln(1+v^3/v_c^3)/ln(x3)
-      v_mag      = v_c*(x3**u(1) - 1.d0)**(1.d0/3.d0)
+      v_mag      = v_crit*(x3**u(1) - 1.d0)**(1.d0/3.d0)
       pitch      = 2.d0*u(2) - 1.d0
       gyro_angle = TWOPI*u(3)
 
@@ -1940,6 +1956,15 @@ subroutine initialise_particles_slowing_down(sim, group_num, space_pdf, v_max, v
       p(i)%q      = 1_1
     enddo
     !$omp end parallel do
+
+    !> Copy base markers onto the other phi planes. (R,Z), (s,t), i_elm are unchanged
+    !> (axisymmetric grid); v is in cylindrical components so is copied as is.
+    do k = 1, n_planes-1
+      do i = 1, n_base
+        p(n_sampled + (k-1)*n_base + i)      = p(i)
+        p(n_sampled + (k-1)*n_base + i)%x(3) = modulo(p(i)%x(3) + k*TWOPI/real(n_planes,8), TWOPI)
+      enddo
+    enddo
   class default
     if (sim%my_id .eq. 0) write(*,*) "ERROR: initialise_particles_slowing_down requires particle_kinetic_leapfrog"
     call MPI_ABORT(MPI_COMM_WORLD, 1, ierr)
