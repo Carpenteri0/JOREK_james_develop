@@ -1935,7 +1935,7 @@ subroutine initialise_particles_slowing_down(sim, group_num, space_pdf, v_max, v
   !> No need to draw multiple random samples, can convert unif rand numbers directly to requried distribution
   select type (p => sim%groups(group_num)%particles)
   type is (particle_kinetic_leapfrog)
-    !$omp parallel do default(none) shared(sim, p, v_crit, x3, n_sampled) &
+    !$omp parallel do default(none) shared(sim, v_crit, x3, n_sampled) &
     !$omp private(i, u, v_mag, pitch, gyro_angle, v_par, v_perp, E, B, psi, U_dummy, B_norm, e1, e2)
     do i = 1, n_sampled
       u = p(i)%v
